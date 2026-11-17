@@ -60,3 +60,13 @@ def test_model_text_drops_program_provenance():
     body = "Best: sob 1.41513."
     report = body + "\n\n## Provenance\n\n- Data root: `/x` (snapshot time unknown)\n- Model: `gpt-oss:120b`; ..."
     assert model_text(report) == body and check(model_text(report), FACTS)["ok"] and not check(report, FACTS)["ok"]
+
+
+def test_optimum_claim_flagged():
+    r = check("The loop identified the global optimum: bpzq01R26_00.", FACTS)
+    assert not r["ok"] and [c["phrase"] for c in r["optimum_claims"]] == ["global optimum"]
+
+
+def test_best_measured_is_fine():
+    r = check("Best measured so far: bpzq01R26_00 (sob = 1.41513); optimization continues.", FACTS)
+    assert r["ok"] and r["optimum_claims"] == [], r

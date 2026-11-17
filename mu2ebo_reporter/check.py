@@ -1,4 +1,5 @@
-"""Flag every number in a report that no tool output contains."""
+"""Flag every number in a report that no tool output contains, and every
+claim that a campaign found the optimum."""
 from __future__ import annotations
 
 import json
@@ -21,6 +22,9 @@ DOCREF = re.compile(r"DocDB|docdb")
 PCT = re.compile(r"\s*(?:%|percent\b)")
 TOK = re.compile(r"-?\d+(?:\.(\d+))?(?:\s*[x\u00d7]\s*10(-?\d+)|\s?[eE]([-+]?\d+))?")
 PROVENANCE_MARK = "\n\n## Provenance\n\n- Data root: "  # how agent.join_report appends the program's section
+# A campaign only shows the best design measured so far; no tool returns an
+# optimum, and identical campaigns have ended 7 points of sob apart.
+OPTIMUM = re.compile(r"\b(?:global(?:ly)?|true|absolute)\s+optim(?:um|a|al)\b", re.IGNORECASE)
 
 
 def model_text(report: str) -> str:
@@ -100,9 +104,10 @@ def check(report: str, facts: Any) -> dict[str, Any]:
     known = known_numbers(facts, [])
     logs = [-math.log10(k) for k in known if k > 0]  # the surrogate's -log10 objective axes
     known += [-k for k in known] + [100 * k for k in known] + logs
-    unsupported, docdb, derived, n, scale = [], [], [], 0, 0
+    unsupported, docdb, derived, claims, n, scale = [], [], [], [], 0, 0
     for raw in report.splitlines():
         line = norm(raw)
+        claims += [{"phrase": m.group(0), "line": raw.strip()[:200]} for m in OPTIMUM.finditer(line)]
         table = line.lstrip().startswith("|")
         if table and SCALE.search(line) and HDR_SCALE.search(line):
             scale = int(SCALE.search(line).group(1))
@@ -129,13 +134,15 @@ def check(report: str, facts: Any) -> dict[str, Any]:
                 continue
             (docdb if DOCREF.search(line) else unsupported).append(entry)
     return {"numbers_checked": n, "unsupported": unsupported, "docdb_lines": docdb, "derived": derived,
-            "ok": not unsupported}
+            "optimum_claims": claims, "ok": not unsupported and not claims}
 
 
 def render(result: dict[str, Any]) -> str:
     lines = [f"numbers checked: {result['numbers_checked']}  unsupported: {len(result['unsupported'])}  "
-             f"on DocDB lines (verify by hand): {len(result['docdb_lines'])}"]
+             f"on DocDB lines (verify by hand): {len(result['docdb_lines'])}  "
+             f"optimum claims: {len(result['optimum_claims'])}"]
     lines += [f"  UNSUPPORTED {u['value']!r}: {u['line']}" for u in result["unsupported"]]
+    lines += [f"  OPTIMUM CLAIM {c['phrase']!r}: {c['line']}" for c in result["optimum_claims"]]
     lines += [f"  DOCDB {u['value']!r}: {u['line']}" for u in result["docdb_lines"]]
     lines += [f"  derived {u['value']!r} = {u['from']}: {u['line']}" for u in result.get("derived", [])]
     return "\n".join(lines)
